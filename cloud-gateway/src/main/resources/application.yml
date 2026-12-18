@@ -1,0 +1,137 @@
+server:
+  port: ${GATEWAY_PORT:9000}
+
+spring:
+  application:
+    name: cloud-gateway
+  config:
+    import: optional:file:./deploy/.env[.properties],optional:file:../deploy/.env[.properties]
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+        namespace: ${NACOS_NAMESPACE:}
+    gateway:
+      server:
+        webflux:
+          globalcors:
+            cors-configurations:
+              '[/**]':
+                allowed-origins:
+                  - http://localhost:5173
+                  - http://127.0.0.1:5173
+                  - http://localhost:5174
+                  - http://127.0.0.1:5174
+                  - http://localhost:5175
+                  - http://127.0.0.1:5175
+                allowed-methods:
+                  - GET
+                  - POST
+                  - PUT
+                  - PATCH
+                  - DELETE
+                  - OPTIONS
+                allowed-headers:
+                  - '*'
+                allow-credentials: true
+          routes:
+            - id: cloud-auth
+              uri: ${ROUTE_AUTH_URI:lb://cloud-auth}
+              predicates:
+                - Path=/api/auth/**
+            - id: service-admin
+              uri: ${ROUTE_ADMIN_URI:lb://service-admin}
+              predicates:
+                - Path=/api/admin/**
+            - id: service-registration
+              uri: ${ROUTE_REGISTRATION_URI:lb://service-registration}
+              predicates:
+                - Path=/registration/**,/registration-api/**
+              filters:
+                - RewritePath=/registration-api/(?<segment>.*), /${segment}
+            - id: service-outpatient
+              uri: ${ROUTE_OUTPATIENT_URI:lb://service-outpatient}
+              predicates:
+                - Path=/api/outpatient/**,/api/exam-request,/api/lab-request,/api/exam-lab-orders/**,/api/exam-lab-reports/**,/api/prescriptions/**,/api/exam-items,/api/lab-items,/api/drugs,/api/fee-orders/**
+            - id: service-medical-exam
+              uri: ${ROUTE_MEDICAL_EXAM_URI:lb://service-medical-exam}
+              predicates:
+                - Path=/medical-exam/**,/api/medical-exam/**
+              filters:
+                - RewritePath=/api/medical-exam/(?<segment>.*), /medical-exam/${segment}
+            - id: service-pharmacy
+              uri: ${ROUTE_PHARMACY_URI:lb://service-pharmacy}
+              predicates:
+                - Path=/api/pharmacy/**
+            - id: service-patient
+              uri: ${ROUTE_PATIENT_URI:lb://service-patient}
+              predicates:
+                - Path=/api/patient/**,/api/registration/**,/api/medical-record/**,/api/prescription/**,/api/exam/**,/api/fee/**,/api/drug/**
+            - id: service-ai
+              uri: ${ROUTE_AI_URI:lb://service-ai}
+              predicates:
+                - Path=/api/ai/**,/registration-ai/**
+              filters:
+                - RewritePath=/registration-ai/(?<segment>.*), /api/ai/${segment}
+
+cloudbrain:
+  security:
+    jwt:
+      secret: ${JWT_SECRET:cloud-brain-v2-dev-only-jwt-secret-change-in-prod-64bytes}
+      ttl-seconds: ${JWT_TTL_SECONDS:14400}
+    gateway:
+      secret: ${GATEWAY_INTERNAL_SECRET:cloud-brain-internal-gateway-secret-change-in-prod}
+  gateway:
+    redis-session-check: ${GATEWAY_REDIS_SESSION_CHECK:true}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    urls:
+      - name: cloud-auth
+        url: /api/auth/v3/api-docs
+      - name: service-admin
+        url: /api/admin/v3/api-docs
+      - name: service-registration
+        url: /registration/v3/api-docs
+      - name: service-outpatient
+        url: /api/outpatient/v3/api-docs
+      - name: service-medical-exam
+        url: /medical-exam/v3/api-docs
+      - name: service-pharmacy
+        url: /api/pharmacy/v3/api-docs
+      - name: service-patient
+        url: /api/patient/v3/api-docs
+      - name: service-ai
+        url: /api/ai/v3/api-docs
+
+---
+spring:
+  config:
+    activate:
+      on-profile: local
+  cloud:
+    nacos:
+      discovery:
+        enabled: false
+
+ROUTE_AUTH_URI: http://127.0.0.1:9100
+ROUTE_ADMIN_URI: http://127.0.0.1:9101
+ROUTE_REGISTRATION_URI: http://127.0.0.1:9200
+ROUTE_OUTPATIENT_URI: http://127.0.0.1:9300
+ROUTE_MEDICAL_EXAM_URI: http://127.0.0.1:9400
+ROUTE_PHARMACY_URI: http://127.0.0.1:9500
+ROUTE_PATIENT_URI: http://127.0.0.1:9600
+ROUTE_AI_URI: http://127.0.0.1:9700

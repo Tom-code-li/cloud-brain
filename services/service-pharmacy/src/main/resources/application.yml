@@ -1,0 +1,39 @@
+server:
+  port: ${PHARMACY_SERVICE_PORT:9500}
+
+spring:
+  application:
+    name: service-pharmacy
+  config:
+    import: optional:file:./deploy/.env[.properties],optional:file:../deploy/.env[.properties],optional:file:../../deploy/.env[.properties]
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:doctor_platform}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+  jackson:
+    date-format: yyyy-MM-dd HH:mm:ss
+    time-zone: Asia/Shanghai
+    default-property-inclusion: non_null
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+
+cloudbrain:
+  security:
+    gateway:
+      enforce-secret: ${GATEWAY_ENFORCE_SECRET:false}
+      secret: ${GATEWAY_INTERNAL_SECRET:cloud-brain-internal-gateway-secret-change-in-prod}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

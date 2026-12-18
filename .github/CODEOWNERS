@@ -1,0 +1,49 @@
+# Cloud Brain v2.0 Directory Ownership (Part 2 Zero-Conflict Policy)
+# Frozen Core & Shared Contracts (Lead / Part 1 Owner Only)
+/pom.xml                                             @repo-lead
+/cloud-common/**                                     @repo-lead
+/cloud-gateway/**                                    @repo-lead
+/cloud-auth/**                                       @repo-lead
+/deploy/docker-compose.yml                           @repo-lead
+/deploy/sql/01-schema.sql                            @repo-lead
+/deploy/sql/02-seed.sql                              @repo-lead
+/frontends/frontend-staff/src/api/http.js            @repo-lead
+/frontends/frontend-staff/src/router/routes.js       @repo-lead
+
+# Track A: Patient Portal + AI Triage (Pre-visit)
+/services/service-patient/**                         @track-a
+/services/service-ai/src/main/java/com/cloudbrain/ai/triage/**  @track-a
+/frontends/frontend-patient/**                       @track-a
+/deploy/rag-docs/triage/**                           @track-a
+
+# Track B: Outpatient Workbench + AI EMR (In-visit)
+/services/service-outpatient/**                      @track-b
+/services/service-ai/src/main/java/com/cloudbrain/ai/emr/**     @track-b
+/frontends/frontend-staff/src/router/modules/outpatient.js      @track-b
+/frontends/frontend-staff/src/api/outpatient.js                 @track-b
+/frontends/frontend-staff/src/stores/patientStore.js            @track-b
+
+# Track C: Pharmacy + Smart Prescription + MCP Post-visit
+/services/service-pharmacy/**                        @track-c
+/services/service-ai/src/main/java/com/cloudbrain/ai/prescription/** @track-c
+/services/mcp-hospital-server/**                     @track-c
+/frontends/frontend-staff/src/views/pharmacy/**      @track-c
+/frontends/frontend-staff/src/api/pharmacy.js        @track-c
+/frontends/frontend-staff/src/router/modules/pharmacy.js        @track-c
+/deploy/rag-docs/pharmacy/**                         @track-c
+
+# Track D: Registration/Billing Hub + Medical Exam/Lab
+/services/service-registration/**                    @track-d
+/services/service-medical-exam/**                    @track-d
+/frontends/frontend-staff/src/views/registration/**  @track-d
+/frontends/frontend-staff/src/api/registration.js    @track-d
+/frontends/frontend-staff/src/router/modules/registration.js    @track-d
+/frontends/frontend-staff/src/router/modules/examLab.js         @track-d
+
+# Track E: Admin Portal + RAG Governance + AI Analytics + E2E QA
+/services/service-admin/**                           @track-e
+/services/service-ai/src/main/java/com/cloudbrain/ai/rag/**     @track-e
+/services/service-ai/src/main/java/com/cloudbrain/ai/analytics/** @track-e
+/frontends/frontend-admin/**                         @track-e
+/tests/e2e/**                                        @track-e
+/deploy/observability/**                             @track-e

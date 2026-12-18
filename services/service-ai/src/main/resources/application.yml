@@ -1,0 +1,74 @@
+server:
+  port: ${AI_SERVICE_PORT:9700}
+
+spring:
+  application:
+    name: service-ai
+  config:
+    import: optional:file:./deploy/.env[.properties],optional:file:../deploy/.env[.properties],optional:file:../../deploy/.env[.properties]
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:doctor_platform}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+  data:
+    redis:
+      host: ${REDIS_HOST:127.0.0.1}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+  ai:
+    openai:
+      base-url: ${AI_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode}
+      api-key: ${DASHSCOPE_API_KEY:sk-placeholder-mock-mode}
+      chat:
+        options:
+          model: ${AI_CHAT_MODEL:qwen-plus}
+          temperature: 0.2
+      embedding:
+        options:
+          model: ${AI_EMBEDDING_MODEL:text-embedding-v3}
+    vectorstore:
+      redis:
+        initialize-schema: ${REDIS_VECTOR_INIT:false}
+        index-name: cloud-brain-rag-idx
+        prefix: "rag:doc:"
+    mcp:
+      client:
+        enabled: ${MCP_CLIENT_ENABLED:false}
+        name: cloud-brain-ai-client
+        version: 2.0.0
+        type: SYNC
+        sse:
+          connections:
+            hospital-mcp:
+              url: ${MCP_SERVER_URL:http://127.0.0.1:9701}
+
+cloudbrain:
+  ai:
+    mock-fallback: ${AI_MOCK_FALLBACK:true}
+    phi-masking-enabled: ${AI_PHI_MASKING:true}
+    provider: ${AI_PROVIDER:aliyun-bailian}
+    chat-model: ${AI_CHAT_MODEL:qwen-plus}
+    vision-model: ${AI_VISION_MODEL:qwen-vl-max}
+    asr-model: ${AI_ASR_MODEL:paraformer-v2}
+    embedding-model: ${AI_EMBEDDING_MODEL:text-embedding-v3}
+  security:
+    gateway:
+      enforce-secret: ${GATEWAY_ENFORCE_SECRET:false}
+      secret: ${GATEWAY_INTERNAL_SECRET:cloud-brain-internal-gateway-secret-change-in-prod}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus

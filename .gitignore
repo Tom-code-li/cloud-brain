@@ -1,0 +1,30 @@
+# Maven / Java
+target/
+*.jar
+*.war
+*.ear
+*.class
+.mvn/timing.properties
+.mvn/wrapper/maven-wrapper.jar
+
+# Node / Frontend
+node_modules/
+dist/
+coverage/
+*.local
+
+# Env & Secrets (NEVER commit real keys or passwords)
+.env
+.env.*
+!.env.example
+deploy/.env
+*.pem
+*.key
+
+# IDE & OS
+.idea/
+*.iml
+.vscode/
+.DS_Store
+Thumbs.db
+*.log

@@ -1,0 +1,43 @@
+﻿server:
+  port: ${OUTPATIENT_SERVICE_PORT:9300}
+
+spring:
+  application:
+    name: service-outpatient
+  config:
+    import: optional:file:./deploy/.env[.properties],optional:file:../deploy/.env[.properties],optional:file:../../deploy/.env[.properties]
+  datasource:
+    driver-class-name: com.mysql.cj.jdbc.Driver
+    url: jdbc:mysql://${DB_HOST:127.0.0.1}:${DB_PORT:3306}/${DB_NAME:doctor_platform}?useUnicode=true&characterEncoding=utf8&serverTimezone=Asia/Shanghai&useSSL=false&allowPublicKeyRetrieval=true
+    username: ${DB_USERNAME:root}
+    password: ${DB_PASSWORD:}
+  rabbitmq:
+    host: ${RABBITMQ_HOST:127.0.0.1}
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest}
+  cloud:
+    nacos:
+      discovery:
+        enabled: ${NACOS_ENABLED:true}
+        server-addr: ${NACOS_SERVER_ADDR:127.0.0.1:8848}
+
+platform:
+  ai:
+    provider: ${AI_PROVIDER:simulated}
+    model-name: ${AI_CHAT_MODEL:qwen-plus}
+    api-key: ${DASHSCOPE_API_KEY:replace-me}
+    base-url: ${AI_BASE_URL:https://dashscope.aliyuncs.com/compatible-mode/v1}
+    enabled: ${AI_ENABLED:true}
+
+cloudbrain:
+  security:
+    gateway:
+      enforce-secret: ${GATEWAY_ENFORCE_SECRET:false}
+      secret: ${GATEWAY_INTERNAL_SECRET:cloud-brain-internal-gateway-secret-change-in-prod}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
