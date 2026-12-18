@@ -22,5 +22,6 @@ public class ExamLabOrderSaveRequest {
 
     private String clinicalDiagnosis;
     private String purpose;
+    private Long executeDeptId;
     private BigDecimal totalAmount;
 }

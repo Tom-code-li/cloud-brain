@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, watch } from 'vue';
+import { computed, onMounted, reactive, watch } from 'vue';
 import { ElMessage } from 'element-plus';
 import { useRouter } from 'vue-router';
 import EncounterTabs from '../components/EncounterTabs.vue';
@@ -34,27 +34,47 @@ watch(
   { immediate: true }
 );
 
+onMounted(async () => {
+  try {
+    await patientStore.ensurePatientHydrated();
+    if (!form.result && patientStore.state.medicalRecord?.finalDiagnosis) {
+      form.result = patientStore.state.medicalRecord.finalDiagnosis;
+    } else if (!form.result && patientStore.state.medicalRecord?.diagnosisText) {
+      form.result = patientStore.state.medicalRecord.diagnosisText;
+    }
+    if (!form.opinion && patientStore.state.medicalRecord?.finalOpinion) {
+      form.opinion = patientStore.state.medicalRecord.finalOpinion;
+    }
+  } catch (error) {
+    ElMessage.error(error?.message || '恢复患者确诊上下文失败');
+  }
+});
+
 async function submitDiagnosis() {
   if (!patient.value || !patientStore.state.medicalRecord?.visitId || !patientStore.state.medicalRecord?.recordId) {
     ElMessage.warning('当前患者缺少可提交的病历上下文');
     return;
   }
-  await saveFinalDiagnosis({
-    patientId: patientStore.state.medicalRecord.patientId,
-    visitId: patientStore.state.medicalRecord.visitId,
-    recordId: patientStore.state.medicalRecord.recordId,
-    finalDiagnosis: form.result,
-    finalOpinion: form.opinion
-  });
-  await patientStore.refreshSelectedPatient({ preserveAi: true });
-  patientStore.setMedicalRecord({
-    ...patientStore.state.medicalRecord,
-    finalDiagnosis: form.result,
-    finalOpinion: form.opinion,
-    status: '已完成'
-  });
-  ElMessage.success('确诊结果已保存');
-  router.push('/prescription-detail');
+  try {
+    await saveFinalDiagnosis({
+      patientId: patientStore.state.medicalRecord.patientId,
+      visitId: patientStore.state.medicalRecord.visitId,
+      recordId: patientStore.state.medicalRecord.recordId,
+      finalDiagnosis: form.result,
+      finalOpinion: form.opinion
+    });
+    await patientStore.refreshSelectedPatient({ preserveAi: true });
+    patientStore.setMedicalRecord({
+      ...patientStore.state.medicalRecord,
+      finalDiagnosis: form.result,
+      finalOpinion: form.opinion,
+      status: '已完成'
+    });
+    ElMessage.success('确诊结果已保存');
+    router.push('/prescription-detail');
+  } catch (error) {
+    ElMessage.error(error?.message || '保存确诊结果失败');
+  }
 }
 
 function resetDiagnosis() {

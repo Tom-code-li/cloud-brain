@@ -1,5 +1,6 @@
 package com.doctor.platform.modules.outpatient.dto;
 
+import com.cloudbrain.common.api.dto.EncounterContextDto;
 import lombok.Builder;
 import lombok.Data;
 
@@ -18,6 +19,7 @@ public class PatientContextResponse {
     private RegistrationSummaryResponse registration;
     private VisitSummaryResponse visit;
     private MedicalRecordResponse medicalRecord;
+    private EncounterContextDto encounterContext;
     private List<ExamLabSummaryResponse> examOrders;
     private List<ExamLabSummaryResponse> labOrders;
     private List<PrescriptionSummaryResponse> prescriptions;

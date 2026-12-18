@@ -1,57 +1,89 @@
 package com.cloudbrain.ai.emr;
 
-import com.cloudbrain.ai.core.service.AiOrchestrator;
-import com.cloudbrain.ai.core.spi.AiToolProvider;
 import com.cloudbrain.common.core.api.R;
-import com.cloudbrain.common.core.constants.DomainStatuses;
-import org.springframework.web.bind.annotation.*;
+import org.springframework.http.MediaType;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.RequestPart;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
-import java.util.LinkedHashMap;
 import java.util.Map;
 
 /**
  * Track B Exclusive Package: com.cloudbrain.ai.emr
- * Starter plugin for AI EMR (Voice-to-EMR extraction, source quote attribution, clinical suggestions).
+ * Provides AI EMR capabilities:
+ * - POST /api/ai/emr/extract (structured EMR extraction from dialogue)
+ * - POST /api/ai/emr/voice-to-emr (audio MultipartFile OR JSON dialogue -> Paraformer ASR + BeanOutputConverter + sourceQuote + confidence)
+ * - POST /api/ai/emr/post-report-analysis (structured exam_result_feature + lab_result_item synthesis)
  */
 @RestController
 @RequestMapping("/api/ai/emr")
-public class EmrAiController implements AiToolProvider {
+public class EmrAiController {
 
-    private final AiOrchestrator orchestrator;
+    private final EmrAiService emrAiService;
 
-    public EmrAiController(AiOrchestrator orchestrator) {
-        this.orchestrator = orchestrator;
-    }
-
-    @Override
-    public String domain() {
-        return "EMR";
+    public EmrAiController(EmrAiService emrAiService) {
+        this.emrAiService = emrAiService;
     }
 
     @PostMapping("/extract")
     public R<Map<String, Object>> extractEmr(@RequestBody Map<String, Object> payload) {
-        String dialogue = String.valueOf(payload.getOrDefault("dialogue", ""));
-        Long visitId = payload.get("visitId") instanceof Number n ? n.longValue() : null;
-        Long patientId = payload.get("patientId") instanceof Number n ? n.longValue() : null;
+        return R.ok(emrAiService.voiceToEmr(
+            null,
+            stringOrNull(payload.get("dialogue")),
+            toLong(payload.get("registrationId")),
+            toLong(payload.get("visitId")),
+            toLong(payload.get("patientId")),
+            stringOrNull(payload.get("patientName"))
+        ));
+    }
 
-        AiOrchestrator.AiExecutionResult res = orchestrator.executeText(
-                "OUTPATIENT_AI",
-                DomainStatuses.AiSceneCode.EMR_VOICE_EXTRACT,
-                "OUTPATIENT_VISIT",
-                visitId,
-                patientId,
-                null,
-                "你是医院电子病历助手，请从医患对话中抽取结构化主诉、现病史、既往史、过敏史及每条字段的原文依据(sourceQuote)与置信度。",
-                dialogue,
-                false,
-                () -> "【本地降级病历草稿】主诉与现病史已从对话原文摘录（Track B 将扩展 Paraformer 语音转写与 JSON 结构化字段高亮溯源）。"
-        );
+    @PostMapping(value = "/voice-to-emr", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    public R<Map<String, Object>> voiceToEmrMultipart(
+            @RequestPart(value = "audio", required = false) MultipartFile audio,
+            @RequestParam(value = "dialogue", required = false) String dialogue,
+            @RequestParam(value = "registrationId", required = false) Long registrationId,
+            @RequestParam(value = "visitId", required = false) Long visitId,
+            @RequestParam(value = "patientId", required = false) Long patientId,
+            @RequestParam(value = "patientName", required = false) String patientName) {
+        return R.ok(emrAiService.voiceToEmr(audio, dialogue, registrationId, visitId, patientId, patientName));
+    }
 
-        Map<String, Object> data = new LinkedHashMap<>();
-        data.put("traceId", res.traceId());
-        data.put("modelName", res.modelName());
-        data.put("degraded", res.degraded());
-        data.put("draft", res.content());
-        return R.ok(data);
+    @PostMapping(value = "/voice-to-emr", consumes = MediaType.APPLICATION_JSON_VALUE)
+    public R<Map<String, Object>> voiceToEmrJson(@RequestBody Map<String, Object> payload) {
+        return R.ok(emrAiService.voiceToEmr(
+            null,
+            stringOrNull(payload.get("dialogue")),
+            toLong(payload.get("registrationId")),
+            toLong(payload.get("visitId")),
+            toLong(payload.get("patientId")),
+            stringOrNull(payload.get("patientName"))
+        ));
+    }
+
+    @PostMapping("/post-report-analysis")
+    public R<Map<String, Object>> analyzePostReport(@RequestBody Map<String, Object> payload) {
+        return R.ok(emrAiService.analyzePostReport(payload));
+    }
+
+    private Long toLong(Object val) {
+        if (val instanceof Number n) {
+            return n.longValue();
+        }
+        if (val instanceof String s && !s.isBlank()) {
+            try {
+                return Long.parseLong(s.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private String stringOrNull(Object val) {
+        return val == null ? null : String.valueOf(val);
     }
 }

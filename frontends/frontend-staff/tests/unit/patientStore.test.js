@@ -26,7 +26,13 @@ vi.mock('../../src/api/outpatient.js', () => ({
         examOrders: [{ orderNo: 'EX001' }],
         labOrders: [{ orderNo: 'LB001' }],
         prescriptions: [{ prescriptionNo: 'RX001' }],
-        feeOrders: [{ feeOrderId: 1 }]
+        feeOrders: [{ feeOrderId: 1 }],
+        encounterContext: {
+          registrationId: 1,
+          visitId: 'VISIT-1000013',
+          preTriageSummary: '发热咳嗽2天，建议呼吸内科就诊',
+          riskFlags: '青霉素过敏'
+        }
       }
     }
   }))
@@ -111,5 +117,29 @@ describe('patientStore', () => {
     expect(store.state.visit).toEqual({ visitId: 'VISIT-1000013', visitStatus: '报告待回阅' });
     expect(store.state.aiDiagnosisResult).toBe('AI 诊断');
     expect(store.state.aiDoctorOpinion).toBe('AI 意见');
+  });
+
+  it('restores activePatient from sessionStorage on reload and hydrates encounterContext safely', async () => {
+    globalThis.window.sessionStorage.setItem(
+      'his-active-patient',
+      JSON.stringify({ patientId: '1000013', patientNo: '1000013', patientName: '梦琪' })
+    );
+
+    const { usePatientStore } = await import('../../src/stores/patientStore.js');
+    const store = usePatientStore();
+
+    expect(store.state.activePatient).toMatchObject({ patientId: '1000013', patientName: '梦琪' });
+    await store.ensurePatientHydrated();
+    expect(store.state.encounterContext?.preTriageSummary).toContain('发热咳嗽2天');
+  });
+
+  it('handles corrupted JSON in sessionStorage gracefully without throwing', async () => {
+    globalThis.window.sessionStorage.setItem('his-active-patient', '{invalid-json');
+    const { usePatientStore } = await import('../../src/stores/patientStore.js');
+    const store = usePatientStore();
+
+    expect(store.state.activePatient).toBeNull();
+    globalThis.window.sessionStorage.setItem('his-exam-draft-none-none', '{broken');
+    expect(store.loadRequestDraft('exam')).toBeNull();
   });
 });

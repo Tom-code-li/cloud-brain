@@ -18,6 +18,8 @@ public class PrescriptionSaveRequest {
     private Long recordId;
     private String diagnosis;
     private String usageNote;
+    private String overrideReason;
+    private String auditNote;
     private BigDecimal totalAmount;
     private List<PrescriptionItemRequest> items;
 }

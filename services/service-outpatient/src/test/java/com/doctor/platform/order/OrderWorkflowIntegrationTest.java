@@ -1,5 +1,8 @@
 package com.doctor.platform.order;
 
+import com.cloudbrain.common.api.client.AiGatewayClient;
+import com.cloudbrain.common.api.dto.PrescriptionAuditResultDto;
+import com.cloudbrain.common.core.api.R;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Test;
@@ -9,12 +12,16 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 
 import java.math.BigDecimal;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -32,6 +39,9 @@ class OrderWorkflowIntegrationTest {
 
     @Autowired
     private ObjectMapper objectMapper;
+
+    @MockitoBean
+    private AiGatewayClient aiGatewayClient;
 
     @Test
     void examRequestCreatesOrderItemsAndFeeOrder() throws Exception {
@@ -159,6 +169,17 @@ class OrderWorkflowIntegrationTest {
 
     @Test
     void prescriptionCreatesItemsAndFeeOrder() throws Exception {
+        when(aiGatewayClient.auditPrescription(any())).thenReturn(R.ok(
+            PrescriptionAuditResultDto.builder()
+                .riskLevel("PASS")
+                .blocked(false)
+                .degraded(false)
+                .issues(List.of())
+                .citations(List.of())
+                .summary("智慧审方通过")
+                .build()
+        ));
+
         MvcResult result = mockMvc.perform(post("/api/prescriptions")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content("""

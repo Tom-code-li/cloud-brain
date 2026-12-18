@@ -1,6 +1,7 @@
 <script setup>
 import { onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
 import PageHeader from '../components/PageHeader.vue';
 import { fetchPatients } from '../api/outpatient.js';
 import { usePatientStore } from '../stores/patientStore.js';
@@ -19,6 +20,8 @@ async function loadPatients() {
       visitStatus: '待处置'
     });
     patients.value = res.data.list;
+  } catch (error) {
+    ElMessage.error(error?.message || '加载待开方患者列表失败');
   } finally {
     loading.value = false;
   }
@@ -31,8 +34,12 @@ function resetSearch() {
 }
 
 async function openPrescription(row) {
-  await patientStore.selectPatient(row);
-  router.push('/prescription-detail');
+  try {
+    await patientStore.selectPatient(row);
+    router.push('/prescription-detail');
+  } catch (error) {
+    ElMessage.error(error?.message || '加载患者处方上下文失败');
+  }
 }
 
 onMounted(loadPatients);

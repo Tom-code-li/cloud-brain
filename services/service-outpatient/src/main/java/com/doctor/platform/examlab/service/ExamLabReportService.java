@@ -1,23 +1,26 @@
 package com.doctor.platform.examlab.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.doctor.platform.examlab.dto.ExamResultFeatureResponse;
+import com.cloudbrain.common.core.constants.DomainStatuses;
 import com.doctor.platform.examlab.dto.ExamLabReportResponse;
+import com.doctor.platform.examlab.dto.ExamResultFeatureResponse;
 import com.doctor.platform.examlab.dto.LabResultItemResponse;
 import com.doctor.platform.examlab.dto.ReportReviewRequest;
 import com.doctor.platform.examlab.entity.ExamLabOrder;
 import com.doctor.platform.examlab.entity.ExamLabOrderItem;
-import com.doctor.platform.examlab.entity.ExamResultFeature;
 import com.doctor.platform.examlab.entity.ExamLabReport;
+import com.doctor.platform.examlab.entity.ExamResultFeature;
 import com.doctor.platform.examlab.entity.LabResultItem;
 import com.doctor.platform.examlab.mapper.ExamLabOrderItemMapper;
 import com.doctor.platform.examlab.mapper.ExamLabOrderMapper;
-import com.doctor.platform.examlab.mapper.ExamResultFeatureMapper;
 import com.doctor.platform.examlab.mapper.ExamLabReportMapper;
+import com.doctor.platform.examlab.mapper.ExamResultFeatureMapper;
 import com.doctor.platform.examlab.mapper.LabResultItemMapper;
+import com.doctor.platform.infrastructure.exception.BusinessException;
 import com.doctor.platform.modules.outpatient.entity.OutpatientVisit;
 import com.doctor.platform.modules.outpatient.mapper.OutpatientVisitMapper;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -47,25 +50,36 @@ public class ExamLabReportService {
 
     public List<ExamLabReportResponse> listReports(Long patientId, Long visitId, Long orderId) {
         LambdaQueryWrapper<ExamLabReport> query = new LambdaQueryWrapper<ExamLabReport>()
+            .ne(ExamLabReport::getStatus, DomainStatuses.ExamReportStatus.DRAFT)
             .orderByDesc(ExamLabReport::getPublishedAt)
-            .orderByDesc(ExamLabReport::getCreatedAt)
-            .last("limit 50");
+            .orderByDesc(ExamLabReport::getCreatedAt);
+
         if (patientId != null) {
             query.eq(ExamLabReport::getPatientId, patientId);
         }
-        if (orderId != null) {
+
+        // Filter by visitId via exam_lab_order BEFORE applying LIMIT so reports are never truncated out
+        if (visitId != null) {
+            LambdaQueryWrapper<ExamLabOrder> orderQuery = new LambdaQueryWrapper<ExamLabOrder>()
+                .eq(ExamLabOrder::getVisitId, visitId);
+            if (orderId != null) {
+                orderQuery.eq(ExamLabOrder::getOrderId, orderId);
+            }
+            List<Long> visitOrderIds = examLabOrderMapper.selectList(orderQuery).stream()
+                .map(ExamLabOrder::getOrderId)
+                .toList();
+            if (visitOrderIds.isEmpty()) {
+                return List.of();
+            }
+            query.in(ExamLabReport::getOrderId, visitOrderIds);
+        } else if (orderId != null) {
             query.eq(ExamLabReport::getOrderId, orderId);
         }
 
+        query.last("limit 50");
         return examLabReportMapper.selectList(query).stream()
             .map(this::toResponse)
-            .filter(response -> visitId == null || belongsToVisit(response, visitId))
             .toList();
-    }
-
-    private boolean belongsToVisit(ExamLabReportResponse response, Long visitId) {
-        ExamLabOrder order = response.getOrderId() == null ? null : examLabOrderMapper.selectById(response.getOrderId());
-        return order != null && visitId.equals(order.getVisitId());
     }
 
     private ExamLabReportResponse toResponse(ExamLabReport report) {
@@ -133,16 +147,60 @@ public class ExamLabReportService {
             .build()).toList();
     }
 
+    @Transactional
     public Long markReportReviewed(ReportReviewRequest request) {
         ExamLabReport report = examLabReportMapper.selectById(request.getReportId());
-        report.setStatus("已回阅");
-        examLabReportMapper.updateById(report);
+        if (report == null) {
+            throw new BusinessException(404, "检查/检验报告不存在");
+        }
+        if (DomainStatuses.ExamReportStatus.DRAFT.equals(report.getStatus())) {
+            throw new BusinessException(400, "草稿报告尚未发布，禁止回阅");
+        }
+        if (!DomainStatuses.ExamReportStatus.PUBLISHED.equals(report.getStatus())
+            && !DomainStatuses.ExamReportStatus.REVIEWED.equals(report.getStatus())) {
+            throw new BusinessException(400, "仅允许回阅已发布的报告，当前状态：" + report.getStatus());
+        }
 
-        OutpatientVisit visit = outpatientVisitMapper.selectById(request.getVisitId());
-        if (visit != null && "报告待回阅".equals(visit.getStatus())) {
-            visit.setStatus("待确诊");
-            outpatientVisitMapper.updateById(visit);
+        ExamLabOrder order = report.getOrderId() == null ? null : examLabOrderMapper.selectById(report.getOrderId());
+        Long resolvedVisitId = request.getVisitId() != null
+            ? request.getVisitId()
+            : (order == null ? null : order.getVisitId());
+        if (request.getVisitId() != null && order != null && order.getVisitId() != null
+            && !request.getVisitId().equals(order.getVisitId())) {
+            throw new BusinessException(400, "报告与当前就诊记录不匹配");
+        }
+
+        if (DomainStatuses.ExamReportStatus.PUBLISHED.equals(report.getStatus())) {
+            report.setStatus(DomainStatuses.ExamReportStatus.REVIEWED);
+            examLabReportMapper.updateById(report);
+        }
+
+        if (resolvedVisitId != null) {
+            OutpatientVisit visit = outpatientVisitMapper.selectById(resolvedVisitId);
+            if (visit == null) {
+                throw new BusinessException(404, "就诊记录不存在");
+            }
+            if (DomainStatuses.VisitStatus.REPORT_WAITING_REVIEW.equals(visit.getStatus())
+                && areAllPublishedReportsReviewed(resolvedVisitId)) {
+                visit.setStatus(DomainStatuses.VisitStatus.WAITING_DIAGNOSIS);
+                outpatientVisitMapper.updateById(visit);
+            }
         }
         return report.getReportId();
+    }
+
+    private boolean areAllPublishedReportsReviewed(Long visitId) {
+        List<Long> orderIds = examLabOrderMapper.selectList(
+            new LambdaQueryWrapper<ExamLabOrder>().eq(ExamLabOrder::getVisitId, visitId)
+        ).stream().map(ExamLabOrder::getOrderId).toList();
+        if (orderIds.isEmpty()) {
+            return true;
+        }
+        Long unreviewedPublishedCount = examLabReportMapper.selectCount(
+            new LambdaQueryWrapper<ExamLabReport>()
+                .in(ExamLabReport::getOrderId, orderIds)
+                .eq(ExamLabReport::getStatus, DomainStatuses.ExamReportStatus.PUBLISHED)
+        );
+        return unreviewedPublishedCount == null || unreviewedPublishedCount == 0L;
     }
 }

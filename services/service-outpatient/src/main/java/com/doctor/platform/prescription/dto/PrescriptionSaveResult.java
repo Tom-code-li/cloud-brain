@@ -9,4 +9,6 @@ public class PrescriptionSaveResult {
 
     private Long prescriptionId;
     private Long feeOrderId;
+    private String auditStatus;
+    private String auditNote;
 }

@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, watch } from 'vue';
+import { computed, onMounted, reactive, ref, watch } from 'vue';
 import { ElMessage, ElMessageBox } from 'element-plus';
 import EncounterTabs from '../components/EncounterTabs.vue';
 import LibraryDialog from '../components/LibraryDialog.vue';
@@ -58,8 +58,12 @@ watch(
 );
 
 async function loadLibrary() {
-  const res = await fetchLabItems(keyword.value);
-  libraryItems.value = res.data.list;
+  try {
+    const res = await fetchLabItems(keyword.value);
+    libraryItems.value = res.data.list;
+  } catch (error) {
+    ElMessage.error(error?.message || '加载检验项目库失败');
+  }
 }
 
 async function openDialog() {
@@ -72,11 +76,15 @@ async function loadSubmittedOrders() {
     submittedOrders.value = [];
     return;
   }
-  const res = await fetchExamLabOrders({
-    visitId: medicalRecord.value.visitId,
-    orderType: '检验'
-  });
-  submittedOrders.value = res.data.list;
+  try {
+    const res = await fetchExamLabOrders({
+      visitId: medicalRecord.value.visitId,
+      orderType: '检验'
+    });
+    submittedOrders.value = res.data.list;
+  } catch (error) {
+    ElMessage.error(error?.message || '加载已提交检验申请失败');
+  }
 }
 
 function openOrderDetail(order) {
@@ -133,18 +141,22 @@ async function submitRequest() {
     ElMessage.warning('请先添加检验项目');
     return;
   }
-  await submitLabRequestApi({
-    patientId: medicalRecord.value.patientId,
-    visitId: medicalRecord.value.visitId,
-    recordId: medicalRecord.value.recordId,
-    labItems: clone(items.value),
-    form: clone(form)
-  });
-  patientStore.setLabItems(items.value);
-  patientStore.clearRequestDraft('lab');
-  await patientStore.refreshSelectedPatient();
-  await loadSubmittedOrders();
-  ElMessage.success('检验申请已提交');
+  try {
+    await submitLabRequestApi({
+      patientId: medicalRecord.value.patientId,
+      visitId: medicalRecord.value.visitId,
+      recordId: medicalRecord.value.recordId,
+      labItems: clone(items.value),
+      form: clone(form)
+    });
+    patientStore.setLabItems(items.value);
+    patientStore.clearRequestDraft('lab');
+    await patientStore.refreshSelectedPatient();
+    await loadSubmittedOrders();
+    ElMessage.success('检验申请已提交');
+  } catch (error) {
+    ElMessage.error(error?.message || '提交检验申请失败');
+  }
 }
 
 async function markSkipLab() {
@@ -166,19 +178,30 @@ async function markSkipLab() {
   if (!promptResult) return;
 
   const reason = promptResult.value || '';
-  await skipLab({
-    patientId: medicalRecord.value.patientId,
-    visitId: medicalRecord.value.visitId,
-    recordId: medicalRecord.value.recordId,
-    reason
-  });
-  patientStore.clearRequestDraft('lab');
-  patientStore.setLabItems([]);
-  await patientStore.refreshSelectedPatient();
-  ElMessage.success('已记录本次无需检验');
+  try {
+    await skipLab({
+      patientId: medicalRecord.value.patientId,
+      visitId: medicalRecord.value.visitId,
+      recordId: medicalRecord.value.recordId,
+      reason
+    });
+    patientStore.clearRequestDraft('lab');
+    patientStore.setLabItems([]);
+    await patientStore.refreshSelectedPatient();
+    ElMessage.success('已记录本次无需检验');
+  } catch (error) {
+    ElMessage.error(error?.message || '跳过检验记录失败');
+  }
 }
 
-loadSubmittedOrders();
+onMounted(async () => {
+  try {
+    await patientStore.ensurePatientHydrated();
+    await loadSubmittedOrders();
+  } catch (error) {
+    ElMessage.error(error?.message || '恢复患者检验上下文失败');
+  }
+});
 </script>
 
 <template>

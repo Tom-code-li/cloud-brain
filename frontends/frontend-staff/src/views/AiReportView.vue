@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
 import PageHeader from '../components/PageHeader.vue';
 import { fetchExamLabReports, fetchPatients } from '../api/outpatient.js';
 import { usePatientStore } from '../stores/patientStore.js';
@@ -21,6 +22,8 @@ async function loadPatients() {
       visitStatus: '报告待回阅'
     });
     patients.value = res.data.list;
+  } catch (error) {
+    ElMessage.error(error?.message || '加载待回阅患者列表失败');
   } finally {
     loading.value = false;
   }
@@ -33,16 +36,20 @@ function resetSearch() {
 }
 
 async function viewReport(row) {
-  await patientStore.selectPatient(row);
-  const context = patientStore.state.medicalRecord;
-  const visit = patientStore.state.visit;
-  const res = await fetchExamLabReports({
-    patientId: context?.patientId || row.patientId,
-    visitId: context?.visitId || visit?.visitId
-  });
-  patientStore.setExamLabReports(res.data.list);
-  patientStore.setActiveExamLabReport(res.data.list[0] || null);
-  router.push('/ai-report-detail');
+  try {
+    await patientStore.selectPatient(row);
+    const context = patientStore.state.medicalRecord;
+    const visit = patientStore.state.visit;
+    const res = await fetchExamLabReports({
+      patientId: context?.patientId || row.patientId,
+      visitId: context?.visitId || visit?.visitId
+    });
+    patientStore.setExamLabReports(res.data.list);
+    patientStore.setActiveExamLabReport(res.data.list[0] || null);
+    router.push('/ai-report-detail');
+  } catch (error) {
+    ElMessage.error(error?.message || '加载患者检查/检验报告失败');
+  }
 }
 
 onMounted(loadPatients);

@@ -13,6 +13,7 @@ import org.springframework.ai.chat.model.ChatResponse;
 import org.springframework.ai.tool.ToolCallbackProvider;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 
 import java.time.LocalDateTime;
@@ -41,7 +42,7 @@ public class AiOrchestrator {
 
     public AiOrchestrator(ObjectProvider<ChatClient.Builder> chatClientBuilderProvider,
                           PhiMaskingAdvisor phiMaskingAdvisor,
-                          List<AiToolProvider> toolProviders,
+                          @Lazy List<AiToolProvider> toolProviders,
                           ObjectProvider<ToolCallbackProvider> mcpToolCallbackProvider,
                           AiCallLogMapper aiCallLogMapper,
                           AiCoreProperties properties,

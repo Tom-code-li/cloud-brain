@@ -1,9 +1,14 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, ref, watch } from 'vue';
 import { useRouter } from 'vue-router';
 import { ElMessage } from 'element-plus';
 import EncounterTabs from '../components/EncounterTabs.vue';
-import { fetchExamLabReports, fetchOutpatientAiSuggestion, markExamLabReportReviewed } from '../api/outpatient.js';
+import {
+  analyzePostReportAi,
+  fetchExamLabReports,
+  fetchOutpatientAiSuggestion,
+  markExamLabReportReviewed
+} from '../api/outpatient.js';
 import { usePatientStore } from '../stores/patientStore.js';
 import { buildAiPanelSections, buildDoctorOpinionText, requireAiSuccessData } from '../utils/aiAssistant.js';
 
@@ -23,15 +28,29 @@ const aiSections = computed(() => buildAiPanelSections({
   drugSuggestions: aiPrescriptionSuggestions.value,
   riskFlags: aiRiskFlags.value
 }));
-const diagnosisOpinion = ref('');
-const aiSummary = ref('点击“生成AI建议”后，将基于真实报告生成 AI 诊断与处置建议。');
+const diagnosisOpinion = ref(patientStore.state.aiDiagnosisResult || '');
+const aiSummary = ref(patientStore.state.aiReportSummary || '点击“生成AI建议”后，将基于真实报告生成 AI 诊断与处置建议。');
+const abnormalMetrics = ref([]);
+const aiDegraded = ref(false);
 const aiLoading = ref(false);
 const reportLoading = ref(false);
 
 const activeExamFeatures = computed(() => activeReport.value?.examFeatures || []);
 const activeLabResultItems = computed(() => activeReport.value?.labResultItems || []);
 
+watch(diagnosisOpinion, (value) => {
+  if (value !== patientStore.state.aiDiagnosisResult) {
+    patientStore.setAiDiagnosisResult(value);
+  }
+});
+
 async function loadReports() {
+  try {
+    await patientStore.ensurePatientHydrated();
+  } catch (error) {
+    ElMessage.error(error?.message || '恢复患者上下文失败');
+    return;
+  }
   if (!patient.value || !medicalRecord.value) return;
   reportLoading.value = true;
   try {
@@ -43,6 +62,8 @@ async function loadReports() {
     if (!activeReport.value && res.data.list.length > 0) {
       patientStore.setActiveExamLabReport(res.data.list[0]);
     }
+  } catch (error) {
+    ElMessage.error(error?.message || '加载检查/检验报告失败');
   } finally {
     reportLoading.value = false;
   }
@@ -60,50 +81,69 @@ async function generateAiSuggestion() {
   }
   aiLoading.value = true;
   try {
-    const res = await fetchOutpatientAiSuggestion({
+    const payload = {
       sceneCode: 'OUTPATIENT_POST_REPORT_SUGGESTION',
       patientId: medicalRecord.value.patientId,
       visitId: medicalRecord.value.visitId,
+      registrationId: patientStore.state.registration?.registrationId || null,
       recordId: medicalRecord.value.recordId,
       orderId: activeReport.value.orderId,
-      reportId: activeReport.value.reportId
-    });
+      reportId: activeReport.value.reportId,
+      allergyHistory: medicalRecord.value.allergyHistory || '',
+      pastHistory: medicalRecord.value.pastHistory || '',
+      reports: reports.value
+    };
+    let res;
+    try {
+      res = await analyzePostReportAi(payload);
+    } catch {
+      res = await fetchOutpatientAiSuggestion(payload);
+    }
     const suggestion = requireAiSuccessData(res);
-    patientStore.setAiDiagnosisResult(suggestion.diagnosisDraft || diagnosisOpinion.value);
+    const nextDiagnosis = suggestion.diagnosisDraft || diagnosisOpinion.value;
+    patientStore.setAiDiagnosisResult(nextDiagnosis);
     patientStore.setAiDoctorOpinion(buildDoctorOpinionText(suggestion));
     patientStore.setAiReportSummary(suggestion.reportSummary || '');
     patientStore.setAiPlanDraft(suggestion.planDraft || '');
     patientStore.setAiPrescriptionSuggestions(suggestion.drugSuggestions || []);
     patientStore.setAiRiskFlags(suggestion.riskFlags || []);
-    diagnosisOpinion.value = suggestion.diagnosisDraft || diagnosisOpinion.value;
+    diagnosisOpinion.value = nextDiagnosis;
     aiSummary.value = suggestion.reportSummary || aiSummary.value;
-    ElMessage.success('AI 建议已生成');
+    abnormalMetrics.value = Array.isArray(suggestion.abnormalMetrics) ? suggestion.abnormalMetrics : [];
+    aiDegraded.value = Boolean(suggestion.degraded);
+    ElMessage.success('AI 综合解读已生成');
   } catch (error) {
     ElMessage.error(error?.message || '报告后 AI 建议生成失败');
-    return;
   } finally {
     aiLoading.value = false;
   }
 }
 
 async function goToDiagnosisDetail() {
-  if (!aiDiagnosisResult.value) {
-    ElMessage.warning('请先生成 AI 建议，再进入确诊页面');
-    return;
+  if (diagnosisOpinion.value) {
+    patientStore.setAiDiagnosisResult(diagnosisOpinion.value);
   }
-  if (activeReport.value) {
-    await markExamLabReportReviewed({
-      patientId: medicalRecord.value.patientId,
-      visitId: medicalRecord.value.visitId,
-      reportId: activeReport.value.reportId
-    });
-    patientStore.setActiveExamLabReport({
-      ...activeReport.value,
-      status: '已回阅'
-    });
-    await patientStore.refreshSelectedPatient({ preserveAi: true, preserveReports: true });
+  try {
+    if (activeReport.value && activeReport.value.status !== '已回阅') {
+      await markExamLabReportReviewed({
+        patientId: medicalRecord.value.patientId,
+        visitId: medicalRecord.value.visitId,
+        reportId: activeReport.value.reportId
+      });
+      const updatedReport = {
+        ...activeReport.value,
+        status: '已回阅'
+      };
+      patientStore.setActiveExamLabReport(updatedReport);
+      patientStore.setExamLabReports(
+        reports.value.map((r) => (r.reportId === updatedReport.reportId ? updatedReport : r))
+      );
+      await patientStore.refreshSelectedPatient({ preserveAi: true, preserveReports: true });
+    }
+    router.push('/diagnosis-detail');
+  } catch (error) {
+    ElMessage.error(error?.message || '回阅报告失败');
   }
-  router.push('/diagnosis-detail');
 }
 
 onMounted(loadReports);
@@ -199,16 +239,30 @@ onMounted(loadReports);
 
           <div class="ai-detail-right">
             <div class="ai-assistant-old">
-              <div class="ai-assistant-head">AI 智能辅助诊断建议</div>
+              <div class="ai-assistant-head">
+                AI 智能辅助诊断建议
+                <el-tag v-if="aiDegraded" size="small" type="warning" effect="plain" style="margin-left: 8px;">本地规则降级</el-tag>
+              </div>
               <div class="ai-assistant-body">
                 <div class="ai-scroll-pane ai-scroll-pane-right">
                   <div class="ai-summary-card">
                     <div class="ai-summary-top">
-                      <div class="ai-summary-title">基于真实报告分析</div>
+                      <div class="ai-summary-title">基于真实报告与结构化指标综合解读</div>
                       <div class="ai-pill success-pill">{{ activeReport ? '已选择报告' : '暂无报告' }}</div>
                     </div>
                     <div class="ai-summary-text">
                       {{ activeReport ? aiSummary : '请先选择一份已发布报告。' }}
+                    </div>
+                    <div v-if="abnormalMetrics.length" class="abnormal-metrics-strip">
+                      <el-tag
+                        v-for="metric in abnormalMetrics"
+                        :key="metric"
+                        size="small"
+                        type="danger"
+                        effect="light"
+                      >
+                        {{ metric }}
+                      </el-tag>
                     </div>
                   </div>
                   <div class="ai-panel-grid">
@@ -235,7 +289,7 @@ onMounted(loadReports);
               </div>
               <div class="ai-actions">
                 <el-button :loading="aiLoading" :disabled="!activeReport" @click="generateAiSuggestion">生成AI建议</el-button>
-                <el-button type="primary" :disabled="!aiDiagnosisResult" @click="goToDiagnosisDetail">进入确诊</el-button>
+                <el-button type="primary" @click="goToDiagnosisDetail">进入确诊</el-button>
               </div>
             </div>
           </div>
@@ -248,3 +302,12 @@ onMounted(loadReports);
     <el-empty description="请先在患者列表中选择一个患者" />
   </div>
 </template>
+
+<style scoped>
+.abnormal-metrics-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}
+</style>

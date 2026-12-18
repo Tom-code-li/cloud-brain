@@ -3,10 +3,16 @@ import fs from 'node:fs';
 
 describe('outpatient integration smoke', () => {
   it('routes file still exposes outpatient detail routes and multi-role routes', () => {
-    const source = fs.readFileSync('src/router/routes.js', 'utf8');
-    expect(source).toContain("path: 'ai-report-detail'");
-    expect(source).toContain("path: 'registration/dashboard'");
-    expect(source).toContain("path: 'pharmacy/dispatch'");
+    const routesIndex = fs.readFileSync('src/router/routes.js', 'utf8');
+    const outpatientMod = fs.readFileSync('src/router/modules/outpatient.js', 'utf8');
+    const registrationMod = fs.readFileSync('src/router/modules/registration.js', 'utf8');
+    const pharmacyMod = fs.readFileSync('src/router/modules/pharmacy.js', 'utf8');
+    const combined = [routesIndex, outpatientMod, registrationMod, pharmacyMod].join('\n');
+
+    expect(routesIndex).toContain('outpatientRoutes');
+    expect(combined).toContain("path: 'ai-report-detail'");
+    expect(combined).toContain("path: 'registration/dashboard'");
+    expect(combined).toContain("path: 'pharmacy/dispatch'");
   });
 
   it('global styles include encounter tabs and request detail styles needed by the merged views', () => {

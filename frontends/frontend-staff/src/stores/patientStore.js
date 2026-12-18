@@ -2,11 +2,45 @@ import { reactive, readonly } from 'vue';
 import { fetchPatientContext } from '../api/outpatient.js';
 import { clone } from '../utils/outpatientCore.js';
 
+function loadInitialActivePatient() {
+  if (typeof window === 'undefined' || !window.sessionStorage) {
+    return null;
+  }
+  try {
+    const raw = window.sessionStorage.getItem('his-active-patient');
+    if (!raw) {
+      return null;
+    }
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? normalizeActivePatient(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeActivePatient(patient = {}) {
+  const patientId = patient.patientId || patient.id || null;
+  const patientNo = patient.patientNo || patient.id || '';
+  const patientName = patient.patientName || patient.name || '';
+
+  return {
+    ...clone(patient),
+    patientId,
+    patientNo,
+    patientName,
+    id: patient.id || patientNo,
+    name: patient.name || patientName,
+    status: patient.status || patient.visitStatus || '',
+    visitStatus: patient.visitStatus || patient.status || ''
+  };
+}
+
 const state = reactive({
-  activePatient: null,
+  activePatient: loadInitialActivePatient(),
   registration: null,
   visit: null,
   medicalRecord: null,
+  encounterContext: null,
   diagnoses: [],
   examOrderSummaries: [],
   labOrderSummaries: [],
@@ -26,23 +60,6 @@ const state = reactive({
 
 function draftKey(kind, patientId, visitId) {
   return `his-${kind}-draft-${patientId || 'none'}-${visitId || 'none'}`;
-}
-
-function normalizeActivePatient(patient = {}) {
-  const patientId = patient.patientId || patient.id || null;
-  const patientNo = patient.patientNo || patient.id || '';
-  const patientName = patient.patientName || patient.name || '';
-
-  return {
-    ...clone(patient),
-    patientId,
-    patientNo,
-    patientName,
-    id: patient.id || patientNo,
-    name: patient.name || patientName,
-    status: patient.status || patient.visitStatus || '',
-    visitStatus: patient.visitStatus || patient.status || ''
-  };
 }
 
 function buildMedicalRecordState(context = {}) {
@@ -78,8 +95,12 @@ export function usePatientStore() {
 
   async function hydrateSelectedPatient(patient, { preserveAi = false, preserveReports = false } = {}) {
     state.activePatient = normalizeActivePatient(patient);
-    if (typeof window !== 'undefined') {
-      window.sessionStorage.setItem('his-active-patient', JSON.stringify(state.activePatient));
+    if (typeof window !== 'undefined' && window.sessionStorage) {
+      try {
+        window.sessionStorage.setItem('his-active-patient', JSON.stringify(state.activePatient));
+      } catch {
+        // Ignore sessionStorage quota/security errors
+      }
     }
     const patientId = state.activePatient.patientId || state.activePatient.id;
     const res = await fetchPatientContext(patientId);
@@ -87,6 +108,7 @@ export function usePatientStore() {
     state.registration = clone(context.registration || null);
     state.visit = clone(context.visit || null);
     state.medicalRecord = buildMedicalRecordState(context);
+    state.encounterContext = clone(context.encounterContext || null);
     state.diagnoses = [];
     state.examOrderSummaries = clone(context.examOrders || []);
     state.labOrderSummaries = clone(context.labOrders || []);
@@ -115,8 +137,18 @@ export function usePatientStore() {
     await hydrateSelectedPatient(state.activePatient, options);
   }
 
+  async function ensurePatientHydrated(options = { preserveAi: true, preserveReports: true }) {
+    if (state.activePatient && !state.visit) {
+      await hydrateSelectedPatient(state.activePatient, options);
+    }
+  }
+
   function setMedicalRecord(record) {
     state.medicalRecord = clone(record);
+  }
+
+  function setEncounterContext(context) {
+    state.encounterContext = clone(context || null);
   }
 
   function setDiagnoses(items) {
@@ -136,25 +168,37 @@ export function usePatientStore() {
   }
 
   function saveRequestDraft(kind, payload) {
-    if (typeof window === 'undefined') return;
-    const patientId = state.medicalRecord?.patientId || state.activePatient?.patientId;
-    const visitId = state.medicalRecord?.visitId || state.visit?.visitId;
-    window.sessionStorage.setItem(draftKey(kind, patientId, visitId), JSON.stringify(payload));
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    try {
+      const patientId = state.medicalRecord?.patientId || state.activePatient?.patientId;
+      const visitId = state.medicalRecord?.visitId || state.visit?.visitId;
+      window.sessionStorage.setItem(draftKey(kind, patientId, visitId), JSON.stringify(payload));
+    } catch {
+      // Ignore storage write errors
+    }
   }
 
   function loadRequestDraft(kind) {
-    if (typeof window === 'undefined') return null;
-    const patientId = state.medicalRecord?.patientId || state.activePatient?.patientId;
-    const visitId = state.medicalRecord?.visitId || state.visit?.visitId;
-    const raw = window.sessionStorage.getItem(draftKey(kind, patientId, visitId));
-    return raw ? JSON.parse(raw) : null;
+    if (typeof window === 'undefined' || !window.sessionStorage) return null;
+    try {
+      const patientId = state.medicalRecord?.patientId || state.activePatient?.patientId;
+      const visitId = state.medicalRecord?.visitId || state.visit?.visitId;
+      const raw = window.sessionStorage.getItem(draftKey(kind, patientId, visitId));
+      return raw ? JSON.parse(raw) : null;
+    } catch {
+      return null;
+    }
   }
 
   function clearRequestDraft(kind) {
-    if (typeof window === 'undefined') return;
-    const patientId = state.medicalRecord?.patientId || state.activePatient?.patientId;
-    const visitId = state.medicalRecord?.visitId || state.visit?.visitId;
-    window.sessionStorage.removeItem(draftKey(kind, patientId, visitId));
+    if (typeof window === 'undefined' || !window.sessionStorage) return;
+    try {
+      const patientId = state.medicalRecord?.patientId || state.activePatient?.patientId;
+      const visitId = state.medicalRecord?.visitId || state.visit?.visitId;
+      window.sessionStorage.removeItem(draftKey(kind, patientId, visitId));
+    } catch {
+      // Ignore storage removal errors
+    }
   }
 
   function setExamLabReports(items) {
@@ -193,8 +237,10 @@ export function usePatientStore() {
     state: readonly(state),
     selectPatient,
     refreshSelectedPatient,
+    ensurePatientHydrated,
     clearAiSuggestion,
     setMedicalRecord,
+    setEncounterContext,
     setDiagnoses,
     setExamItems,
     setLabItems,

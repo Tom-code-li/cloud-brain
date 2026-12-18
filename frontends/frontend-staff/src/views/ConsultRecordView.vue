@@ -1,6 +1,7 @@
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue';
 import { useRouter } from 'vue-router';
+import { ElMessage } from 'element-plus';
 import PageHeader from '../components/PageHeader.vue';
 import { fetchPatients } from '../api/outpatient.js';
 import { usePatientStore } from '../stores/patientStore.js';
@@ -24,6 +25,8 @@ async function loadPatients() {
       visitGroup: 'ACTIVE'
     });
     patients.value = res.data.list;
+  } catch (error) {
+    ElMessage.error(error?.message || '加载看诊记录失败');
   } finally {
     loading.value = false;
   }
@@ -36,8 +39,12 @@ function resetSearch() {
 }
 
 async function openPatient(row) {
-  await patientStore.selectPatient(row);
-  router.push('/medical-home');
+  try {
+    await patientStore.selectPatient(row);
+    router.push('/medical-home');
+  } catch (error) {
+    ElMessage.error(error?.message || '加载患者诊疗上下文失败');
+  }
 }
 
 onMounted(loadPatients);

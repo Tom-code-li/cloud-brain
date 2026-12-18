@@ -486,3 +486,20 @@ CREATE TABLE ai_call_log (
   started_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
   completed_at DATETIME
 );
+
+CREATE TABLE encounter_context (
+  context_id BIGINT AUTO_INCREMENT PRIMARY KEY,
+  registration_id BIGINT,
+  visit_id BIGINT,
+  patient_id BIGINT NOT NULL,
+  pre_triage_summary CLOB,
+  uploaded_media_analysis CLOB,
+  risk_flags VARCHAR(255),
+  voice_transcript_url VARCHAR(500),
+  emr_ai_draft CLOB,
+  report_ai_summary CLOB,
+  prescription_audit_snapshot CLOB,
+  post_visit_plan CLOB,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+);

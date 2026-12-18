@@ -1,34 +1,81 @@
 <script setup>
-import { computed, onMounted, ref } from 'vue';
+import { computed, onMounted, reactive, ref } from 'vue';
+import { ElMessage } from 'element-plus';
 import PageHeader from '../components/PageHeader.vue';
 import PatientBanner from '../components/PatientBanner.vue';
-import { fetchFeeOrders } from '../api/outpatient.js';
+import { fetchFeeOrders, fetchPatients } from '../api/outpatient.js';
 import { usePatientStore } from '../stores/patientStore.js';
 
 const patientStore = usePatientStore();
 const patient = computed(() => patientStore.state.activePatient);
+const loading = ref(false);
 const feeItems = ref([]);
+const search = reactive({
+  medicalNo: patientStore.state.activePatient?.id || '',
+  name: patientStore.state.activePatient?.name || ''
+});
 const total = computed(() => feeItems.value.reduce((sum, item) => sum + Number(item.amount || 0), 0));
 
-async function loadFeeOrders() {
-  const visitId = patientStore.state.medicalRecord?.visitId || patientStore.state.visit?.visitId;
-  if (!visitId) {
-    feeItems.value = [];
-    return;
+async function resolveTargetVisitId() {
+  const medicalNo = search.medicalNo.trim();
+  const name = search.name.trim();
+  const currentPatient = patient.value;
+  const currentVisitId = patientStore.state.medicalRecord?.visitId || patientStore.state.visit?.visitId;
+
+  const matchesCurrent = currentPatient
+    && (!medicalNo || medicalNo === String(currentPatient.id || ''))
+    && (!name || name === String(currentPatient.name || ''));
+
+  if (matchesCurrent && currentVisitId) {
+    return currentVisitId;
   }
-  const res = await fetchFeeOrders({ visitId });
-  feeItems.value = (res.data.list || []).flatMap((order) =>
-    (order.items || []).map((item) => ({
-      name: item.itemName,
-      price: item.unitPrice,
-      type: item.itemType,
-      spec: item.itemSpec,
-      count: item.quantity,
-      amount: item.amount,
-      time: order.createdAt,
-      status: item.status
-    }))
-  );
+
+  if (medicalNo || name) {
+    const res = await fetchPatients({ medicalNo, name });
+    const matched = (res.data.list || []).find((item) => item.visitId);
+    if (!matched) {
+      return null;
+    }
+    await patientStore.selectPatient(matched);
+    return matched.visitId;
+  }
+
+  return currentVisitId || null;
+}
+
+async function loadFeeOrders() {
+  loading.value = true;
+  try {
+    await patientStore.ensurePatientHydrated();
+    const visitId = await resolveTargetVisitId();
+    if (!visitId) {
+      feeItems.value = [];
+      return;
+    }
+    const res = await fetchFeeOrders({ visitId });
+    feeItems.value = (res.data.list || []).flatMap((order) =>
+      (order.items || []).map((item) => ({
+        name: item.itemName,
+        price: item.unitPrice,
+        type: item.itemType,
+        spec: item.itemSpec,
+        count: item.quantity,
+        amount: item.amount,
+        time: order.createdAt,
+        status: item.status
+      }))
+    );
+  } catch (error) {
+    ElMessage.error(error?.message || '查询费用记录失败');
+  } finally {
+    loading.value = false;
+  }
+}
+
+function resetSearch() {
+  search.medicalNo = patient.value?.id || '';
+  search.name = patient.value?.name || '';
+  loadFeeOrders();
 }
 
 onMounted(loadFeeOrders);
@@ -43,14 +90,17 @@ onMounted(loadFeeOrders);
 
     <el-card class="panel">
       <div class="search-grid">
-        <el-input :model-value="patient?.id || ''" placeholder="请输入病历号" />
-        <el-input :model-value="patient?.name || ''" placeholder="患者名" />
-        <div class="search-actions"><el-button type="primary" @click="loadFeeOrders">搜索</el-button></div>
+        <el-input v-model="search.medicalNo" clearable placeholder="请输入病历号" />
+        <el-input v-model="search.name" clearable placeholder="患者名" />
+        <div class="search-actions">
+          <el-button type="primary" :loading="loading" @click="loadFeeOrders">搜索</el-button>
+          <el-button @click="resetSearch">重置</el-button>
+        </div>
       </div>
     </el-card>
 
     <el-card class="panel">
-      <el-table :data="feeItems" border stripe height="430">
+      <el-table :data="feeItems" v-loading="loading" border stripe height="430">
         <el-table-column type="selection" width="48" />
         <el-table-column prop="name" label="项目名称" min-width="180" />
         <el-table-column prop="price" label="单价" width="100">

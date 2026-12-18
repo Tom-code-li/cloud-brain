@@ -35,6 +35,8 @@ async function loadPatients() {
       visitStatus: '待接诊'
     });
     patients.value = res.data.list;
+  } catch (error) {
+    ElMessage.error(error?.message || '加载待接诊患者列表失败');
   } finally {
     loading.value = false;
   }
@@ -47,13 +49,17 @@ function resetSearch() {
 }
 
 async function startPatientEncounter(row) {
-  await startEncounter({
-    patientId: row.patientId,
-    visitId: row.visitId
-  });
-  await patientStore.selectPatient(row);
-  ElMessage.success('已接诊，进入病历首页');
-  router.push('/medical-home');
+  try {
+    await startEncounter({
+      patientId: row.patientId,
+      visitId: row.visitId
+    });
+    await patientStore.selectPatient(row);
+    ElMessage.success('已接诊，进入病历首页');
+    router.push('/medical-home');
+  } catch (error) {
+    ElMessage.error(error?.message || '接诊失败，请稍后重试');
+  }
 }
 
 onMounted(loadPatients);

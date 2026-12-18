@@ -34,3 +34,8 @@ platform:
     api-key: replace-me
     base-url: https://api.example.com
     enabled: true
+
+cloudbrain:
+  security:
+    gateway:
+      enforce-secret: false

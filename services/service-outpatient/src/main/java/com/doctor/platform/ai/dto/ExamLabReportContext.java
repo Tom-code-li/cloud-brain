@@ -4,6 +4,7 @@ import lombok.Builder;
 import lombok.Data;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Data
 @Builder
@@ -25,4 +26,5 @@ public class ExamLabReportContext {
     private String doctorReview;
     private String status;
     private LocalDateTime publishedAt;
+    private List<String> structuredMetrics;
 }

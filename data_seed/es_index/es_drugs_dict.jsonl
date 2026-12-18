@@ -1,0 +1,15 @@
+{"drug_id": "DRUG_001", "generic_name": "阿莫西林胶囊", "brand_names": ["阿莫仙", "弗莱莫星"], "colloquial_names": ["阿莫西林", "青霉素消炎药", "羟氨苄青霉素"], "ingredients": ["阿莫西林"], "rx_type": "处方药"}
+{"drug_id": "DRUG_002", "generic_name": "阿司匹林肠溶片", "brand_names": ["拜阿司匹灵", "伯基"], "colloquial_names": ["阿司匹林", "抗血栓药", "通血管药", "乙酰水杨酸"], "ingredients": ["阿司匹林"], "rx_type": "处方药"}
+{"drug_id": "DRUG_003", "generic_name": "布洛芬缓释胶囊", "brand_names": ["芬必得"], "colloquial_names": ["布洛芬", "退烧止痛药", "缓释布洛芬", "止痛胶囊"], "ingredients": ["布洛芬"], "rx_type": "非处方药"}
+{"drug_id": "DRUG_004", "generic_name": "华法林钠片", "brand_names": ["达凝兰", "Marevan"], "colloquial_names": ["华法林", "抗凝药", "房颤防血栓药", "香豆素抗凝片"], "ingredients": ["华法林钠"], "rx_type": "处方药"}
+{"drug_id": "DRUG_005", "generic_name": "对乙酰氨基酚片", "brand_names": ["泰诺林", "必理通"], "colloquial_names": ["扑热息痛", "退烧片", "对乙酰氨基酚", "乙酰氨基酚"], "ingredients": ["对乙酰氨基酚"], "rx_type": "非处方药"}
+{"drug_id": "DRUG_006", "generic_name": "阿奇霉素分散片", "brand_names": ["希舒美"], "colloquial_names": ["阿奇霉素", "阿奇", "大环内酯消炎药", "支原体消炎药"], "ingredients": ["阿奇霉素"], "rx_type": "处方药"}
+{"drug_id": "DRUG_007", "generic_name": "头孢呋辛酯片", "brand_names": ["西力欣", "达力新", "希福尼"], "colloquial_names": ["头孢呋辛", "二代头孢", "头孢消炎药"], "ingredients": ["头孢呋辛酯"], "rx_type": "处方药"}
+{"drug_id": "DRUG_008", "generic_name": "盐酸二甲双胍片", "brand_names": ["格华止", "泰白"], "colloquial_names": ["二甲双胍", "降糖药", "双胍片"], "ingredients": ["盐酸二甲双胍"], "rx_type": "处方药"}
+{"drug_id": "DRUG_009", "generic_name": "硝苯地平控释片", "brand_names": ["拜新同", "欣适平"], "colloquial_names": ["硝苯地平", "地平降压药", "控释降压片"], "ingredients": ["硝苯地平"], "rx_type": "处方药"}
+{"drug_id": "DRUG_010", "generic_name": "厄贝沙坦片", "brand_names": ["安博维", "甘悦喜"], "colloquial_names": ["厄贝沙坦", "沙坦降压药", "护肾降压药"], "ingredients": ["厄贝沙坦"], "rx_type": "处方药"}
+{"drug_id": "DRUG_011", "generic_name": "阿托伐他汀钙片", "brand_names": ["立普妥"], "colloquial_names": ["阿托伐他汀", "他汀降脂药", "降胆固醇药"], "ingredients": ["阿托伐他汀钙"], "rx_type": "处方药"}
+{"drug_id": "DRUG_012", "generic_name": "蒙脱石散", "brand_names": ["思密达", "新必奇", "司迈特"], "colloquial_names": ["止泻粉", "拉肚子冲剂", "蒙脱石止泻散"], "ingredients": ["蒙脱石"], "rx_type": "非处方药"}
+{"drug_id": "DRUG_013", "generic_name": "左氧氟沙星片", "brand_names": ["可乐必妥"], "colloquial_names": ["左氧氟沙星", "左氧", "沙星消炎药", "喹诺酮消炎药"], "ingredients": ["左氧氟沙星"], "rx_type": "处方药"}
+{"drug_id": "DRUG_014", "generic_name": "口服补液盐散(Ⅲ)", "brand_names": ["博叶", "罗宝康"], "colloquial_names": ["补液盐", "补液盐三代", "腹泻补水粉", "ORS三代"], "ingredients": ["氯化钠", "氯化钾", "枸橼酸钠", "无水葡萄糖"], "rx_type": "处方药"}
+{"drug_id": "DRUG_015", "generic_name": "奥美拉唑肠溶胶囊", "brand_names": ["洛赛克", "奥西康", "立卫克"], "colloquial_names": ["奥美拉唑", "护胃药", "抑酸药", "治胃酸反流胶囊"], "ingredients": ["奥美拉唑"], "rx_type": "处方药"}

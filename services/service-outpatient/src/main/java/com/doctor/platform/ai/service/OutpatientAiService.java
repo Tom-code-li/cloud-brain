@@ -1,44 +1,56 @@
 package com.doctor.platform.ai.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
+import com.cloudbrain.common.core.constants.DomainStatuses;
 import com.doctor.platform.ai.config.AiProperties;
 import com.doctor.platform.ai.dto.AiDraftBlock;
 import com.doctor.platform.ai.dto.AiSceneCode;
 import com.doctor.platform.ai.dto.AiSuggestionRequest;
-import com.doctor.platform.ai.dto.ExamRecommendationItem;
 import com.doctor.platform.ai.dto.ExamLabReportContext;
+import com.doctor.platform.ai.dto.ExamRecommendationItem;
 import com.doctor.platform.ai.dto.PossibleDiagnosisItem;
 import com.doctor.platform.ai.entity.AiCallLog;
 import com.doctor.platform.ai.mapper.AiCallLogMapper;
-import com.doctor.platform.infrastructure.exception.BusinessException;
 import com.doctor.platform.examlab.entity.ExamLabOrder;
 import com.doctor.platform.examlab.entity.ExamLabOrderItem;
 import com.doctor.platform.examlab.entity.ExamLabReport;
+import com.doctor.platform.examlab.entity.ExamResultFeature;
+import com.doctor.platform.examlab.entity.LabResultItem;
 import com.doctor.platform.examlab.mapper.ExamLabOrderItemMapper;
 import com.doctor.platform.examlab.mapper.ExamLabOrderMapper;
 import com.doctor.platform.examlab.mapper.ExamLabReportMapper;
-import com.doctor.platform.modules.outpatient.entity.Patient;
-import com.doctor.platform.modules.outpatient.mapper.PatientMapper;
+import com.doctor.platform.examlab.mapper.ExamResultFeatureMapper;
+import com.doctor.platform.examlab.mapper.LabResultItemMapper;
+import com.doctor.platform.infrastructure.exception.BusinessException;
 import com.doctor.platform.modules.outpatient.entity.MedicalRecord;
+import com.doctor.platform.modules.outpatient.entity.Patient;
 import com.doctor.platform.modules.outpatient.mapper.MedicalRecordMapper;
+import com.doctor.platform.modules.outpatient.mapper.PatientMapper;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Set;
 
 @Service
 public class OutpatientAiService {
 
     private static final String OUTPATIENT_AI_ROLE_CODE = "OUTPATIENT_AI";
     private static final String AI_CALL_STATUS_SUCCESS = "成功";
+    private static final Set<String> EMPTY_HISTORY_VALUES = Set.of(
+        "无", "暂无", "否认", "无特殊", "无明显异常", "无药物过敏史", "无过敏史", "无既往病史", "既往体健", "none", "null", "n/a", "-"
+    );
 
     private final PatientMapper patientMapper;
     private final MedicalRecordMapper medicalRecordMapper;
     private final ExamLabOrderMapper examLabOrderMapper;
     private final ExamLabOrderItemMapper examLabOrderItemMapper;
     private final ExamLabReportMapper examLabReportMapper;
+    private final ExamResultFeatureMapper examResultFeatureMapper;
+    private final LabResultItemMapper labResultItemMapper;
     private final AiCallLogMapper aiCallLogMapper;
     private final AiProperties aiProperties;
     private final AiSuggestionClient aiSuggestionClient;
@@ -51,11 +63,28 @@ public class OutpatientAiService {
                                AiCallLogMapper aiCallLogMapper,
                                AiProperties aiProperties,
                                AiSuggestionClient aiSuggestionClient) {
+        this(patientMapper, medicalRecordMapper, examLabOrderMapper, examLabOrderItemMapper,
+            examLabReportMapper, null, null, aiCallLogMapper, aiProperties, aiSuggestionClient);
+    }
+
+    @Autowired
+    public OutpatientAiService(PatientMapper patientMapper,
+                               MedicalRecordMapper medicalRecordMapper,
+                               ExamLabOrderMapper examLabOrderMapper,
+                               ExamLabOrderItemMapper examLabOrderItemMapper,
+                               ExamLabReportMapper examLabReportMapper,
+                               ExamResultFeatureMapper examResultFeatureMapper,
+                               LabResultItemMapper labResultItemMapper,
+                               AiCallLogMapper aiCallLogMapper,
+                               AiProperties aiProperties,
+                               AiSuggestionClient aiSuggestionClient) {
         this.patientMapper = patientMapper;
         this.medicalRecordMapper = medicalRecordMapper;
         this.examLabOrderMapper = examLabOrderMapper;
         this.examLabOrderItemMapper = examLabOrderItemMapper;
         this.examLabReportMapper = examLabReportMapper;
+        this.examResultFeatureMapper = examResultFeatureMapper;
+        this.labResultItemMapper = labResultItemMapper;
         this.aiCallLogMapper = aiCallLogMapper;
         this.aiProperties = aiProperties;
         this.aiSuggestionClient = aiSuggestionClient;
@@ -127,11 +156,11 @@ public class OutpatientAiService {
             .orElse("暂无近期检查检验单");
 
         List<String> risks = new ArrayList<>();
-        if (StringUtils.hasText(patient.getAllergyHistory())) {
-            risks.add("存在过敏史，需复核用药禁忌");
+        if (hasMeaningfulHistory(patient.getAllergyHistory())) {
+            risks.add("存在过敏史（" + patient.getAllergyHistory().trim() + "），需复核用药禁忌");
         }
-        if (StringUtils.hasText(patient.getPastHistory())) {
-            risks.add("既往史需纳入诊疗决策");
+        if (hasMeaningfulHistory(patient.getPastHistory())) {
+            risks.add("既往史（" + patient.getPastHistory().trim() + "）需纳入诊疗决策");
         }
 
         return AiDraftBlock.builder()
@@ -209,12 +238,12 @@ public class OutpatientAiService {
             .sceneCode(AiSceneCode.OUTPATIENT_POST_REPORT_SUGGESTION)
             .reportSummary(reportSummary)
             .diagnosisDraft(buildReportDiagnosisDraft(recentReports))
-            .planDraft("建议复核感染指标变化，必要时调整抗感染方案。")
+            .planDraft("建议复核异常检查特征与数值检验指标，必要时调整抗感染与对症方案。")
             .evidence(buildReportEvidence(patient, recentRecords, recentOrders, recentReports))
             .examSuggestions(List.of("复查血常规", "必要时复查胸部CT"))
             .possibleDiagnoses(List.of())
             .examRecommendations(List.of())
-            .drugSuggestions(List.of("根据药敏或临床反应调整抗生素"))
+            .drugSuggestions(List.of("结合过敏史与药敏/临床反应合理选药"))
             .riskFlags(buildRiskFlags(patient, recentRecords))
             .build();
     }
@@ -222,33 +251,39 @@ public class OutpatientAiService {
     private List<ExamLabReportContext> loadReportContexts(AiSuggestionRequest request) {
         LambdaQueryWrapper<ExamLabReport> query = new LambdaQueryWrapper<ExamLabReport>()
             .eq(ExamLabReport::getPatientId, request.getPatientId())
+            .ne(ExamLabReport::getStatus, DomainStatuses.ExamReportStatus.DRAFT)
             .orderByDesc(ExamLabReport::getPublishedAt)
-            .orderByDesc(ExamLabReport::getCreatedAt)
-            .last("limit 10");
+            .orderByDesc(ExamLabReport::getCreatedAt);
 
         if (request.getReportId() != null) {
             query.eq(ExamLabReport::getReportId, request.getReportId());
         }
-        if (request.getOrderId() != null) {
+        if (request.getVisitId() != null) {
+            LambdaQueryWrapper<ExamLabOrder> orderQuery = new LambdaQueryWrapper<ExamLabOrder>()
+                .eq(ExamLabOrder::getVisitId, request.getVisitId());
+            if (request.getOrderId() != null) {
+                orderQuery.eq(ExamLabOrder::getOrderId, request.getOrderId());
+            }
+            List<Long> orderIds = examLabOrderMapper.selectList(orderQuery).stream()
+                .map(ExamLabOrder::getOrderId)
+                .toList();
+            if (orderIds.isEmpty()) {
+                return List.of();
+            }
+            query.in(ExamLabReport::getOrderId, orderIds);
+        } else if (request.getOrderId() != null) {
             query.eq(ExamLabReport::getOrderId, request.getOrderId());
         }
 
+        query.last("limit 10");
         List<ExamLabReport> reports = examLabReportMapper.selectList(query);
-        if (request.getVisitId() != null) {
-            reports = reports.stream()
-                .filter(report -> {
-                    ExamLabOrder order = examLabOrderMapper.selectById(report.getOrderId());
-                    return order != null && request.getVisitId().equals(order.getVisitId());
-                })
-                .toList();
-        }
-
         return reports.stream().map(this::toReportContext).toList();
     }
 
     private ExamLabReportContext toReportContext(ExamLabReport report) {
         ExamLabOrder order = report.getOrderId() == null ? null : examLabOrderMapper.selectById(report.getOrderId());
         ExamLabOrderItem item = report.getOrderItemId() == null ? null : examLabOrderItemMapper.selectById(report.getOrderItemId());
+        List<String> structuredMetrics = loadStructuredMetrics(report.getReportId(), report.getOrderItemId());
 
         return ExamLabReportContext.builder()
             .reportId(report.getReportId())
@@ -267,16 +302,55 @@ public class OutpatientAiService {
             .doctorReview(report.getDoctorReview())
             .status(report.getStatus())
             .publishedAt(report.getPublishedAt())
+            .structuredMetrics(structuredMetrics)
             .build();
+    }
+
+    private List<String> loadStructuredMetrics(Long reportId, Long orderItemId) {
+        List<String> metrics = new ArrayList<>();
+        if (examResultFeatureMapper != null && (reportId != null || orderItemId != null)) {
+            List<ExamResultFeature> features = examResultFeatureMapper.selectList(
+                new LambdaQueryWrapper<ExamResultFeature>()
+                    .eq(reportId != null, ExamResultFeature::getReportId, reportId)
+                    .eq(orderItemId != null, ExamResultFeature::getOrderItemId, orderItemId)
+                    .orderByAsc(ExamResultFeature::getSortOrder)
+            );
+            for (ExamResultFeature f : features) {
+                metrics.add(f.getFeatureName() + "=" + f.getFeatureValue()
+                    + (StringUtils.hasText(f.getUnit()) ? f.getUnit() : "")
+                    + "[" + nullSafe(f.getAbnormalFlag()) + "]");
+            }
+        }
+        if (labResultItemMapper != null && (reportId != null || orderItemId != null)) {
+            List<LabResultItem> labItems = labResultItemMapper.selectList(
+                new LambdaQueryWrapper<LabResultItem>()
+                    .eq(reportId != null, LabResultItem::getReportId, reportId)
+                    .eq(orderItemId != null, LabResultItem::getOrderItemId, orderItemId)
+                    .orderByAsc(LabResultItem::getSortOrder)
+            );
+            for (LabResultItem l : labItems) {
+                metrics.add(l.getIndicatorName() + "=" + l.getResultValue()
+                    + (StringUtils.hasText(l.getUnit()) ? " " + l.getUnit() : "")
+                    + (StringUtils.hasText(l.getReferenceRange()) ? "(参考:" + l.getReferenceRange() + ")" : "")
+                    + "[" + nullSafe(l.getAbnormalFlag()) + "]");
+            }
+        }
+        return metrics;
     }
 
     private String buildReportSummary(List<ExamLabReportContext> recentReports) {
         return recentReports.stream()
-            .map(report -> String.join("；",
-                "项目：" + nullSafe(report.getItemName()),
-                "所见：" + nullSafe(report.getFindings()),
-                "结论：" + nullSafe(report.getConclusion())
-            ))
+            .map(report -> {
+                String base = String.join("；",
+                    "项目：" + nullSafe(report.getItemName()),
+                    "所见：" + nullSafe(report.getFindings()),
+                    "结论：" + nullSafe(report.getConclusion())
+                );
+                if (report.getStructuredMetrics() != null && !report.getStructuredMetrics().isEmpty()) {
+                    return base + "；结构化指标：" + String.join("，", report.getStructuredMetrics());
+                }
+                return base;
+            })
             .reduce((left, right) -> left + "\n" + right)
             .orElse("暂无检查/检验报告结果");
     }
@@ -297,25 +371,38 @@ public class OutpatientAiService {
         evidence.add("近期医嘱数量：" + recentOrders.size());
         evidence.add("既往病历数量：" + recentRecords.size());
         evidence.add("过敏史：" + nullSafe(patient.getAllergyHistory()));
-        recentReports.forEach(report -> evidence.add(String.join("；",
-            "报告号：" + nullSafe(report.getReportNo()),
-            "项目：" + nullSafe(report.getItemName()),
-            "结果摘要：" + nullSafe(report.getResultSummary()),
-            "所见：" + nullSafe(report.getFindings()),
-            "结论：" + nullSafe(report.getConclusion())
-        )));
+        recentReports.forEach(report -> {
+            evidence.add(String.join("；",
+                "报告号：" + nullSafe(report.getReportNo()),
+                "项目：" + nullSafe(report.getItemName()),
+                "结果摘要：" + nullSafe(report.getResultSummary()),
+                "所见：" + nullSafe(report.getFindings()),
+                "结论：" + nullSafe(report.getConclusion())
+            ));
+            if (report.getStructuredMetrics() != null && !report.getStructuredMetrics().isEmpty()) {
+                evidence.add("结构化结果：" + String.join("；", report.getStructuredMetrics()));
+            }
+        });
         return evidence;
     }
 
     private List<String> buildRiskFlags(Patient patient, List<MedicalRecord> recentRecords) {
         List<String> flags = new ArrayList<>();
-        if (StringUtils.hasText(patient.getAllergyHistory())) {
-            flags.add("存在药物/食物过敏史");
+        if (hasMeaningfulHistory(patient.getAllergyHistory())) {
+            flags.add("存在药物/食物过敏史：" + patient.getAllergyHistory().trim());
         }
         if (!recentRecords.isEmpty()) {
             flags.add("存在既往就诊记录，建议结合最近 3-5 次病历综合判断");
         }
         return flags;
+    }
+
+    private boolean hasMeaningfulHistory(String value) {
+        if (!StringUtils.hasText(value)) {
+            return false;
+        }
+        String normalized = value.trim().toLowerCase();
+        return !EMPTY_HISTORY_VALUES.contains(normalized);
     }
 
     private boolean shouldUseDeepSeek() {

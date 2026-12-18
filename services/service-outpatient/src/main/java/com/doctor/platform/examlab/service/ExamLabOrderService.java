@@ -1,23 +1,24 @@
 package com.doctor.platform.examlab.service;
 
 import com.baomidou.mybatisplus.core.conditions.query.LambdaQueryWrapper;
-import com.doctor.platform.infrastructure.exception.BusinessException;
-import com.doctor.platform.examlab.dto.ExamLabOrderSaveResult;
+import com.cloudbrain.common.core.constants.DomainStatuses;
+import com.cloudbrain.common.security.context.UserContextHolder;
 import com.doctor.platform.examlab.dto.ExamLabOrderDetailResponse;
 import com.doctor.platform.examlab.dto.ExamLabOrderItemDetailResponse;
 import com.doctor.platform.examlab.dto.ExamLabOrderSaveRequest;
+import com.doctor.platform.examlab.dto.ExamLabOrderSaveResult;
 import com.doctor.platform.examlab.dto.ExamLabRequestForm;
 import com.doctor.platform.examlab.dto.ExamLabRequestItem;
 import com.doctor.platform.examlab.dto.FrontendExamLabRequest;
 import com.doctor.platform.examlab.entity.ExamLabOrder;
 import com.doctor.platform.examlab.entity.ExamLabOrderItem;
-import com.cloudbrain.common.security.context.UserContextHolder;
 import com.doctor.platform.examlab.entity.MedicalItem;
-import com.doctor.platform.examlab.mapper.ExamLabOrderMapper;
 import com.doctor.platform.examlab.mapper.ExamLabOrderItemMapper;
+import com.doctor.platform.examlab.mapper.ExamLabOrderMapper;
 import com.doctor.platform.examlab.mapper.MedicalItemMapper;
 import com.doctor.platform.fee.dto.FeeOrderItemCommand;
 import com.doctor.platform.fee.service.FeeOrderService;
+import com.doctor.platform.infrastructure.exception.BusinessException;
 import com.doctor.platform.modules.outpatient.entity.OutpatientVisit;
 import com.doctor.platform.modules.outpatient.mapper.OutpatientVisitMapper;
 import org.springframework.stereotype.Service;
@@ -26,7 +27,10 @@ import org.springframework.util.StringUtils;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -50,40 +54,59 @@ public class ExamLabOrderService {
         this.outpatientVisitMapper = outpatientVisitMapper;
     }
 
-    private Long resolveApplyDoctorId() {
+    private Long resolveApplyDoctorId(OutpatientVisit visit) {
         Long doctorId = UserContextHolder.getDoctorId();
-        return doctorId != null ? doctorId : 1L;
-    }
-
-    private Long resolveExecuteDeptId(List<ExamLabRequestItem> items) {
-        if (items != null) {
-            for (ExamLabRequestItem item : items) {
-                Long itemId = resolveItemId(item);
-                if (itemId != null) {
-                    MedicalItem dbItem = medicalItemMapper.selectById(itemId);
-                    if (dbItem != null && dbItem.getDeptId() != null) {
-                        return dbItem.getDeptId();
-                    }
-                }
-            }
+        if (doctorId != null) {
+            return doctorId;
         }
-        return 1L;
+        if (visit != null && visit.getDoctorId() != null) {
+            return visit.getDoctorId();
+        }
+        throw new BusinessException(401, "缺少当前接诊医生身份信息");
     }
 
+    private Long resolveDefaultExecuteDeptId(String orderType) {
+        MedicalItem sampleItem = medicalItemMapper.selectOne(
+            new LambdaQueryWrapper<MedicalItem>()
+                .eq(StringUtils.hasText(orderType), MedicalItem::getItemType, orderType)
+                .eq(MedicalItem::getStatus, 1)
+                .isNotNull(MedicalItem::getDeptId)
+                .orderByAsc(MedicalItem::getItemId)
+                .last("limit 1")
+        );
+        if (sampleItem == null || sampleItem.getDeptId() == null) {
+            throw new BusinessException(400, "未找到可用的执行科室配置");
+        }
+        return sampleItem.getDeptId();
+    }
+
+    @Transactional
     public Long saveOrder(ExamLabOrderSaveRequest request) {
+        OutpatientVisit visit = outpatientVisitMapper.selectById(request.getVisitId());
+        if (visit == null) {
+            throw new BusinessException(404, "就诊记录不存在");
+        }
+        BigDecimal totalAmount = request.getTotalAmount() == null ? BigDecimal.ZERO : request.getTotalAmount();
+        if (totalAmount.compareTo(BigDecimal.ZERO) < 0) {
+            throw new BusinessException(400, "医嘱金额不能为负数");
+        }
+        Long executeDeptId = request.getExecuteDeptId() != null
+            ? request.getExecuteDeptId()
+            : resolveDefaultExecuteDeptId(request.getOrderType());
+
         ExamLabOrder order = new ExamLabOrder();
         order.setOrderNo("EXL-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
         order.setVisitId(request.getVisitId());
         order.setRecordId(request.getRecordId());
         order.setPatientId(request.getPatientId());
-        order.setApplyDoctorId(resolveApplyDoctorId());
-        order.setExecuteDeptId(1L);
+        order.setApplyDoctorId(resolveApplyDoctorId(visit));
+        order.setExecuteDeptId(executeDeptId);
         order.setOrderType(request.getOrderType());
         order.setClinicalDiagnosis(request.getClinicalDiagnosis());
         order.setPurpose(request.getPurpose());
-        order.setTotalAmount(request.getTotalAmount() == null ? BigDecimal.ZERO : request.getTotalAmount());
-        order.setFeeStatus("待支付");
-        order.setStatus("待缴费");
+        order.setTotalAmount(totalAmount);
+        order.setFeeStatus(DomainStatuses.FeeStatus.WAITING_PAYMENT);
+        order.setStatus(DomainStatuses.ExamOrderStatus.WAITING_PAYMENT);
         order.setAppliedAt(LocalDateTime.now());
         examLabOrderMapper.insert(order);
         return order.getOrderId();
@@ -96,69 +119,122 @@ public class ExamLabOrderService {
             throw new BusinessException(400, "请至少选择一个" + orderType + "项目");
         }
 
-        ExamLabRequestForm form = request.getForm() == null ? new ExamLabRequestForm() : request.getForm();
-        ExamLabOrder order = new ExamLabOrder();
-        order.setOrderNo("EXL-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
-        order.setVisitId(request.getVisitId());
-        order.setRecordId(request.getRecordId());
-        order.setPatientId(request.getPatientId());
-        order.setApplyDoctorId(resolveApplyDoctorId());
-        order.setExecuteDeptId(resolveExecuteDeptId(items));
-        order.setOrderType(orderType);
-        order.setClinicalDiagnosis(null);
-        order.setPurpose(resolvePurpose(form));
-        order.setExamSite(form.getSite());
-        order.setSpecimenType(form.getSpecimen());
-        order.setRemark(form.getNotes());
-        order.setPriority(form.getPriority());
-        order.setCollectionWay(form.getCollectionWay());
-        order.setTotalAmount(calculateTotal(items));
-        order.setFeeStatus("待支付");
-        order.setStatus("待缴费");
-        order.setAppliedAt(LocalDateTime.now());
-        examLabOrderMapper.insert(order);
+        OutpatientVisit visit = outpatientVisitMapper.selectById(request.getVisitId());
+        if (visit == null) {
+            throw new BusinessException(404, "就诊记录不存在");
+        }
+        Long applyDoctorId = resolveApplyDoctorId(visit);
 
+        // Validate every item against authoritative medical_item table and group by execute dept_id
+        Map<Long, List<ValidatedMedicalItem>> groupedByDept = new LinkedHashMap<>();
         for (ExamLabRequestItem requestItem : items) {
-            ExamLabOrderItem orderItem = new ExamLabOrderItem();
-            orderItem.setOrderId(order.getOrderId());
-            orderItem.setItemId(resolveItemId(requestItem));
-            orderItem.setItemName(requestItem.getName());
-            orderItem.setItemType(orderType);
-            orderItem.setUnitPrice(nullToZero(requestItem.getPrice()));
-            orderItem.setQuantity(normalizeQuantity(requestItem.getQuantity()));
-            orderItem.setAmount(calculateAmount(requestItem));
-            orderItem.setStatus("待缴费");
-            orderItem.setCreatedAt(LocalDateTime.now());
-            examLabOrderItemMapper.insert(orderItem);
+            Long itemId = resolveItemId(requestItem);
+            if (itemId == null) {
+                throw new BusinessException(400, "检查/检验项目 ID 不能为空");
+            }
+            BigDecimal quantity = validateQuantity(requestItem.getQuantity());
+            MedicalItem dbItem = medicalItemMapper.selectById(itemId);
+            if (dbItem == null) {
+                throw new BusinessException(404, "检查/检验项目不存在: " + itemId);
+            }
+            if (!Integer.valueOf(1).equals(dbItem.getStatus())) {
+                throw new BusinessException(400, "项目已停用，无法开立: " + dbItem.getItemName());
+            }
+            if (StringUtils.hasText(dbItem.getItemType()) && !orderType.equals(dbItem.getItemType())) {
+                throw new BusinessException(400, "项目类型不匹配，无法作为" + orderType + "项目开立: " + dbItem.getItemName());
+            }
+            if (dbItem.getPrice() == null || dbItem.getPrice().compareTo(BigDecimal.ZERO) < 0) {
+                throw new BusinessException(400, "项目单价配置异常: " + dbItem.getItemName());
+            }
+            if (dbItem.getDeptId() == null) {
+                throw new BusinessException(400, "项目未配置执行科室: " + dbItem.getItemName());
+            }
+            BigDecimal amount = dbItem.getPrice().multiply(quantity);
+            groupedByDept
+                .computeIfAbsent(dbItem.getDeptId(), k -> new ArrayList<>())
+                .add(new ValidatedMedicalItem(dbItem, quantity, amount));
         }
 
-        Long feeOrderId = feeOrderService.createPendingFeeOrder(
-            request.getPatientId(),
-            request.getVisitId(),
-            "EXAM_LAB_ORDER",
-            order.getOrderId(),
-            items.stream()
-                .map(item -> FeeOrderItemCommand.builder()
-                    .itemType(orderType)
-                    .itemId(resolveItemId(item))
-                    .itemCode(item.getCode())
-                    .itemName(item.getName())
-                    .itemSpec(null)
-                    .unitPrice(nullToZero(item.getPrice()))
-                    .quantity(normalizeQuantity(item.getQuantity()))
-                    .build())
-                .toList()
-        );
+        ExamLabRequestForm form = request.getForm() == null ? new ExamLabRequestForm() : request.getForm();
+        List<Long> orderIds = new ArrayList<>();
+        List<Long> feeOrderIds = new ArrayList<>();
+        LocalDateTime now = LocalDateTime.now();
 
-        OutpatientVisit visit = outpatientVisitMapper.selectById(request.getVisitId());
-        if (visit != null) {
-            visit.setStatus("待检查检验");
+        for (Map.Entry<Long, List<ValidatedMedicalItem>> entry : groupedByDept.entrySet()) {
+            Long executeDeptId = entry.getKey();
+            List<ValidatedMedicalItem> deptItems = entry.getValue();
+            BigDecimal orderTotal = deptItems.stream()
+                .map(ValidatedMedicalItem::amount)
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            ExamLabOrder order = new ExamLabOrder();
+            order.setOrderNo("EXL-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12));
+            order.setVisitId(request.getVisitId());
+            order.setRecordId(request.getRecordId());
+            order.setPatientId(request.getPatientId());
+            order.setApplyDoctorId(applyDoctorId);
+            order.setExecuteDeptId(executeDeptId);
+            order.setOrderType(orderType);
+            order.setClinicalDiagnosis(null);
+            order.setPurpose(resolvePurpose(form));
+            order.setExamSite(form.getSite());
+            order.setSpecimenType(form.getSpecimen());
+            order.setRemark(form.getNotes());
+            order.setPriority(form.getPriority());
+            order.setCollectionWay(form.getCollectionWay());
+            order.setTotalAmount(orderTotal);
+            order.setFeeStatus(DomainStatuses.FeeStatus.WAITING_PAYMENT);
+            order.setStatus(DomainStatuses.ExamOrderStatus.WAITING_PAYMENT);
+            order.setAppliedAt(now);
+            examLabOrderMapper.insert(order);
+
+            List<FeeOrderItemCommand> feeCommands = new ArrayList<>();
+            for (ValidatedMedicalItem validated : deptItems) {
+                MedicalItem dbItem = validated.item();
+                ExamLabOrderItem orderItem = new ExamLabOrderItem();
+                orderItem.setOrderId(order.getOrderId());
+                orderItem.setItemId(dbItem.getItemId());
+                orderItem.setItemName(dbItem.getItemName());
+                orderItem.setItemType(orderType);
+                orderItem.setUnitPrice(dbItem.getPrice());
+                orderItem.setQuantity(validated.quantity());
+                orderItem.setAmount(validated.amount());
+                orderItem.setStatus(DomainStatuses.ExamOrderStatus.WAITING_PAYMENT);
+                orderItem.setCreatedAt(now);
+                examLabOrderItemMapper.insert(orderItem);
+
+                feeCommands.add(FeeOrderItemCommand.builder()
+                    .itemType(orderType)
+                    .itemId(dbItem.getItemId())
+                    .itemCode(dbItem.getItemCode())
+                    .itemName(dbItem.getItemName())
+                    .itemSpec(dbItem.getUnit())
+                    .unitPrice(dbItem.getPrice())
+                    .quantity(validated.quantity())
+                    .build());
+            }
+
+            Long feeOrderId = feeOrderService.createPendingFeeOrder(
+                request.getPatientId(),
+                request.getVisitId(),
+                DomainStatuses.FeeBusinessType.EXAM_LAB_ORDER,
+                order.getOrderId(),
+                feeCommands
+            );
+            orderIds.add(order.getOrderId());
+            feeOrderIds.add(feeOrderId);
+        }
+
+        if (!DomainStatuses.VisitStatus.COMPLETED.equals(visit.getStatus())) {
+            visit.setStatus(DomainStatuses.VisitStatus.WAITING_EXAM_LAB);
             outpatientVisitMapper.updateById(visit);
         }
 
         return ExamLabOrderSaveResult.builder()
-            .orderId(order.getOrderId())
-            .feeOrderId(feeOrderId)
+            .orderId(orderIds.get(0))
+            .feeOrderId(feeOrderIds.get(0))
+            .orderIds(orderIds)
+            .feeOrderIds(feeOrderIds)
             .build();
     }
 
@@ -176,22 +252,14 @@ public class ExamLabOrderService {
         return item.getItemId() != null ? item.getItemId() : item.getId();
     }
 
-    private BigDecimal calculateTotal(List<ExamLabRequestItem> items) {
-        return items.stream()
-            .map(this::calculateAmount)
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
-    }
-
-    private BigDecimal calculateAmount(ExamLabRequestItem item) {
-        return nullToZero(item.getPrice()).multiply(normalizeQuantity(item.getQuantity()));
-    }
-
-    private BigDecimal nullToZero(BigDecimal value) {
-        return value == null ? BigDecimal.ZERO : value;
-    }
-
-    private BigDecimal normalizeQuantity(BigDecimal quantity) {
-        return quantity == null || quantity.compareTo(BigDecimal.ZERO) <= 0 ? BigDecimal.ONE : quantity;
+    private BigDecimal validateQuantity(BigDecimal quantity) {
+        if (quantity == null) {
+            return BigDecimal.ONE;
+        }
+        if (quantity.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new BusinessException(400, "检查/检验项目数量必须大于 0");
+        }
+        return quantity;
     }
 
     public List<ExamLabOrderDetailResponse> listOrdersByVisit(Long visitId, String orderType) {
@@ -237,5 +305,8 @@ public class ExamLabOrderService {
                     .build()).toList())
                 .build())
             .toList();
+    }
+
+    private record ValidatedMedicalItem(MedicalItem item, BigDecimal quantity, BigDecimal amount) {
     }
 }
